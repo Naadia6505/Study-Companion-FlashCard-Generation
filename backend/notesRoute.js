@@ -61,7 +61,12 @@ router.post("/extract", verifyFirebaseToken, handleUpload, async (req, res) => {
     return res.status(200).json({ extractedText, confidence });
   } catch (err) {
     console.error("Error extracting text:", err);
-    return res.status(500).json({ error: "Failed to extract text from notes.", detail: err.message });
+    const status = err.status === 503 || err.statusCode === 503 ? 503 : 500;
+    const message =
+      status === 503
+        ? "The AI service is busy, please try again in a moment"
+        : err.message || "Failed to extract text from notes.";
+    return res.status(status).json({ error: message, detail: err.message });
   }
 });
 
@@ -109,7 +114,12 @@ router.post("/generate", verifyFirebaseToken, express.json(), async (req, res) =
     });
   } catch (err) {
     console.error("Error generating flashcards:", err);
-    return res.status(500).json({ error: "Failed to generate flashcards.", detail: err.message });
+    const status = err.status === 503 || err.statusCode === 503 ? 503 : 500;
+    const message =
+      status === 503
+        ? "The AI service is busy, please try again in a moment"
+        : err.message || "Failed to generate flashcards.";
+    return res.status(status).json({ error: message, detail: err.message });
   }
 });
 

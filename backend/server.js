@@ -238,7 +238,12 @@ app.post("/notes/:id/ask", verifyFirebaseToken, askRateLimiter, async (req, res)
     return res.json({ answer });
   } catch (err) {
     console.error("Error answering question about note:", err);
-    return res.status(500).json({ error: "Failed to answer question from your notes.", detail: err.message });
+    const status = err.status === 503 || err.statusCode === 503 ? 503 : 500;
+    const message =
+      status === 503
+        ? "The AI service is busy, please try again in a moment"
+        : err.message || "Failed to answer question from your notes.";
+    return res.status(status).json({ error: message, detail: err.message });
   }
 });
 
@@ -307,7 +312,12 @@ app.post("/notes/:id/quiz", verifyFirebaseToken, quizRateLimiter, async (req, re
     return res.json({ questions });
   } catch (err) {
     console.error("Error generating quiz for note:", err);
-    return res.status(500).json({ error: "Failed to generate quiz from your notes.", detail: err.message });
+    const status = err.status === 503 || err.statusCode === 503 ? 503 : 500;
+    const message =
+      status === 503
+        ? "The AI service is busy, please try again in a moment"
+        : err.message || "Failed to generate quiz from your notes.";
+    return res.status(status).json({ error: message, detail: err.message });
   }
 });
 

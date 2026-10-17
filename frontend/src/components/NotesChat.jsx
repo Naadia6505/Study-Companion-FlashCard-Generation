@@ -78,6 +78,10 @@ export default function NotesChat({ noteId, noteTitle }) {
             errorData.error ||
               'Rate limit reached: You can ask up to 20 questions per minute. Please pause for a moment.'
           )
+        } else if (response.status === 503) {
+          throw new Error(
+            errorData.error || 'The AI service is busy, please try again in a moment'
+          )
         } else if (response.status === 403) {
           throw new Error('Access denied: You do not have permission to view or query this deck.')
         } else if (response.status === 404) {

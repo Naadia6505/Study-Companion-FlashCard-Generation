@@ -39,7 +39,8 @@ function ImageUpload({ onResult, defaultDifficulty = 'Medium' }) {
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to extract text from notes.')
+        const msg = errorData.error || (res.status === 503 ? 'The AI service is busy, please try again in a moment' : 'Failed to extract text from notes.')
+        throw new Error(msg)
       }
 
       const data = await res.json()
@@ -77,7 +78,8 @@ function ImageUpload({ onResult, defaultDifficulty = 'Medium' }) {
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to generate flashcards.')
+        const msg = errorData.error || (res.status === 503 ? 'The AI service is busy, please try again in a moment' : 'Failed to generate flashcards.')
+        throw new Error(msg)
       }
 
       const data = await res.json()
@@ -92,7 +94,7 @@ function ImageUpload({ onResult, defaultDifficulty = 'Medium' }) {
     } catch (err) {
       console.error(err)
       setErrorMessage(err.message || 'Error generating flashcards from AI.')
-      setStatus('error')
+      setStatus('reviewing')
     }
   }
 
@@ -241,6 +243,13 @@ function ImageUpload({ onResult, defaultDifficulty = 'Medium' }) {
               ))}
             </div>
           </div>
+
+          {errorMessage && (
+            <div className="upload-error-banner" style={{ marginBottom: '14px' }}>
+              <AlertCircle size={20} />
+              <span>{errorMessage}</span>
+            </div>
+          )}
 
           <div className="review-actions">
             <button className="btn-secondary" onClick={cancelReview} disabled={status === 'generating'}>

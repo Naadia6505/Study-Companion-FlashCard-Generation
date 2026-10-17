@@ -53,6 +53,84 @@ Respond ONLY with valid JSON in exactly this shape, no markdown fences, no pream
 "confidence" reflects how legible/certain you are about the handwriting overall — set it to "low" if large portions were ambiguous or guessed.`;
 }
 
+/**
+ * Detects whether an error from Gemini / HTTP is a 503, rate limit (429), or temporary network error.
+ */
+function isTransientAiError(err) {
+  if (!err) return false;
+  const status = err.status || err.statusCode;
+  if (status === 503 || status === 429) return true;
+
+  const msg = (err.message || "").toLowerCase();
+  return (
+    msg.includes("503") ||
+    msg.includes("429") ||
+    msg.includes("service unavailable") ||
+    msg.includes("temporarily unavailable") ||
+    msg.includes("overloaded") ||
+    msg.includes("resource exhausted") ||
+    msg.includes("quota") ||
+    msg.includes("rate limit") ||
+    msg.includes("econnreset") ||
+    msg.includes("etimedout") ||
+    msg.includes("enotfound") ||
+    msg.includes("econnrefused") ||
+    msg.includes("fetch failed") ||
+    msg.includes("socket hang up") ||
+    msg.includes("network error") ||
+    msg.includes("und_err_connect_timeout")
+  );
+}
+
+/**
+ * Shared helper function to call Gemini model.generateContent with retries.
+ * Retries up to 2 times (3 attempts total) with a 1.5s delay between tries
+ * when Gemini returns a 503 or a temporary network error.
+ * If it still fails after the retries, throws an error with status 503 and friendly message:
+ * "The AI service is busy, please try again in a moment"
+ */
+async function callGeminiWithRetry(contents, contextName = "Gemini") {
+  const maxRetries = 2;
+  const delayMs = 1500;
+  let lastError;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await model.generateContent(contents);
+    } catch (err) {
+      lastError = err;
+      const isTemporary = isTransientAiError(err);
+
+      if (isTemporary && attempt < maxRetries) {
+        console.warn(
+          `[${contextName}] 503 / temporary network error on attempt ${attempt + 1}/${maxRetries + 1}. Retrying in ${delayMs / 1000}s... (${err.message})`
+        );
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+
+      if (isTemporary) {
+        const friendlyError = new Error("The AI service is busy, please try again in a moment");
+        friendlyError.status = 503;
+        friendlyError.statusCode = 503;
+        friendlyError.originalError = err;
+        throw friendlyError;
+      }
+
+      throw err;
+    }
+  }
+
+  if (isTransientAiError(lastError)) {
+    const friendlyError = new Error("The AI service is busy, please try again in a moment");
+    friendlyError.status = 503;
+    friendlyError.statusCode = 503;
+    friendlyError.originalError = lastError;
+    throw friendlyError;
+  }
+  throw lastError;
+}
+
 async function extractTextFromImage(imageBuffer, mimeType) {
   const imagePart = bufferToGenerativePart(imageBuffer, mimeType);
   const prompt = `You are an OCR system. Extract ALL text from this image or PDF of handwritten or printed study notes as accurately as possible. If the document has multiple pages, read all pages and return the text in page order. Preserve the original meaning even if some words are ambiguous — use context to resolve unclear handwriting.
@@ -63,38 +141,24 @@ Respond ONLY with valid JSON in exactly this shape, no markdown fences, no pream
   "confidence": "high" | "medium" | "low"
 }`;
 
-  let attempts = 0;
-  while (attempts < 5) {
-    try {
-      const result = await model.generateContent([prompt, imagePart]);
-      const responseText = result.response.text();
-      const cleaned = responseText.replace(/```json\s*|\s*```/g, "").trim();
+  const result = await callGeminiWithRetry([prompt, imagePart], "Gemini OCR");
+  const responseText = result.response.text();
+  const cleaned = responseText.replace(/```json\s*|\s*```/g, "").trim();
 
-      let parsed;
-      try {
-        parsed = JSON.parse(cleaned);
-      } catch (err) {
-        throw new Error(
-          `Gemini returned non-JSON response, could not parse. Raw response: ${responseText.slice(0, 300)}`
-        );
-      }
-
-      if (typeof parsed.extractedText !== "string") {
-        throw new Error("Gemini response missing extractedText field.");
-      }
-
-      return parsed;
-    } catch (err) {
-      attempts++;
-      const isRateLimitOrUnavailable = err.status === 429 || err.status === 503 || (err.message && (err.message.includes("429") || err.message.includes("503") || err.message.includes("quota")));
-      if (isRateLimitOrUnavailable && attempts < 5) {
-        console.log(`[Gemini OCR] Rate limit / 503 encountered. Waiting 12s before retry ${attempts}/5...`);
-        await new Promise((resolve) => setTimeout(resolve, 12000));
-      } else {
-        throw err;
-      }
-    }
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch (err) {
+    throw new Error(
+      `Gemini returned non-JSON response, could not parse. Raw response: ${responseText.slice(0, 300)}`
+    );
   }
+
+  if (typeof parsed.extractedText !== "string") {
+    throw new Error("Gemini response missing extractedText field.");
+  }
+
+  return parsed;
 }
 
 async function generateFlashcardsFromText(extractedText, userLevel = "Medium") {
@@ -110,7 +174,7 @@ async function generateFlashcardsFromText(extractedText, userLevel = "Medium") {
   let lastError;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      const result = await model.generateContent([prompt]);
+      const result = await callGeminiWithRetry([prompt], "Gemini Flashcards");
       const responseText = result.response.text();
       const cleaned = responseText.replace(/```json\s*|\s*```/g, "").trim();
 
@@ -146,6 +210,9 @@ async function generateFlashcardsFromText(extractedText, userLevel = "Medium") {
       return flashcards;
     } catch (err) {
       lastError = err;
+      if (err.status === 503) {
+        throw err;
+      }
       const isJsonParseOrStructureError =
         err.message &&
         (err.message.includes("could not parse") ||
@@ -199,37 +266,15 @@ ${question}
 
 ANSWER:`;
 
-  const maxRetries = 2;
-  let lastError;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      const result = await model.generateContent([prompt]);
-      const response = await result.response;
-      let text = "";
-      try {
-        text = response.text() ? response.text().trim() : "";
-      } catch (_) {
-        text = "I couldn't find that in your notes";
-      }
-      return text || "I couldn't find that in your notes";
-    } catch (err) {
-      lastError = err;
-      const is503 =
-        err.status === 503 ||
-        err.statusCode === 503 ||
-        (err.message && (err.message.includes("503") || err.message.toLowerCase().includes("service unavailable")));
-
-      if (is503 && attempt < maxRetries) {
-        console.warn(`[Gemini AskNotes] 503 Service Unavailable encountered. Retrying (${attempt + 1}/${maxRetries})...`);
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        continue;
-      }
-      throw err;
-    }
+  const result = await callGeminiWithRetry([prompt], "Gemini AskNotes");
+  const response = await result.response;
+  let text = "";
+  try {
+    text = response.text() ? response.text().trim() : "";
+  } catch (_) {
+    text = "I couldn't find that in your notes";
   }
-
-  throw lastError;
+  return text || "I couldn't find that in your notes";
 }
 
 /**
@@ -322,35 +367,9 @@ Respond ONLY with valid JSON in this exact shape, without markdown fences or oth
 
   for (let parseAttempt = 1; parseAttempt <= maxParseAttempts; parseAttempt++) {
     try {
-      // 503 retry loop (up to 2 retries on 503)
-      let responseText = "";
-      const max503Retries = 2;
-
-      for (let attempt503 = 0; attempt503 <= max503Retries; attempt503++) {
-        try {
-          const result = await model.generateContent([prompt]);
-          const response = await result.response;
-          responseText = response.text() ? response.text().trim() : "";
-          break;
-        } catch (err503) {
-          const is503 =
-            err503.status === 503 ||
-            err503.statusCode === 503 ||
-            (err503.message &&
-              (err503.message.includes("503") ||
-                err503.message.toLowerCase().includes("service unavailable")));
-
-          if (is503 && attempt503 < max503Retries) {
-            console.warn(
-              `[Gemini Quiz] 503 Service Unavailable encountered. Retrying in 1.5s (${attempt503 + 1}/${max503Retries})...`
-            );
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-            continue;
-          }
-          throw err503;
-        }
-      }
-
+      const result = await callGeminiWithRetry([prompt], "Gemini Quiz");
+      const response = await result.response;
+      const responseText = response.text() ? response.text().trim() : "";
       const cleaned = responseText.replace(/```json\s*|\s*```/g, "").trim();
       let parsed;
 
@@ -393,6 +412,9 @@ Respond ONLY with valid JSON in this exact shape, without markdown fences or oth
       return validQuestions;
     } catch (err) {
       lastError = err;
+      if (err.status === 503) {
+        throw err;
+      }
       if (parseAttempt < maxParseAttempts) {
         console.warn(`[Gemini Quiz] Parse/structure attempt ${parseAttempt} failed (${err.message}). Retrying once...`);
         continue;

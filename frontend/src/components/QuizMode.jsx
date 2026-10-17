@@ -132,6 +132,8 @@ export default function QuizMode({
         const errData = await res.json().catch(() => ({}))
         if (res.status === 429) {
           throw new Error('Rate limit exceeded: You can generate up to 10 quizzes per minute. Please wait a moment.')
+        } else if (res.status === 503) {
+          throw new Error(errData.error || 'The AI service is busy, please try again in a moment')
         } else if (res.status === 403) {
           throw new Error('Access denied: You do not have permission to quiz this deck.')
         } else if (res.status === 404) {
