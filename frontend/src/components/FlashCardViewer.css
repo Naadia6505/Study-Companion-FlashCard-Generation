@@ -1,0 +1,277 @@
+.flashcard-viewer-wrapper {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+
+/* Header & Progress */
+.viewer-header-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.progress-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.card-counter-text {
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+
+.card-counter-text strong {
+  color: var(--text-primary);
+}
+
+.progress-bar-track {
+  width: 100%;
+  height: 6px;
+  background: var(--bg-surface);
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: var(--accent-gradient);
+  border-radius: 3px;
+  transition: width var(--transition-normal);
+}
+
+.shuffle-btn {
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+/* 3D Stage & Card Stacking */
+.viewer-3d-stage {
+  position: relative;
+  width: 100%;
+  height: 380px;
+  perspective: 1200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Background Deck Stack Cards */
+.deck-stack-card {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-xl);
+  pointer-events: none;
+  transition: transform var(--transition-normal);
+}
+
+.stack-layer-2 {
+  background: rgba(22, 20, 43, 0.7);
+  border: 1px solid rgba(139, 92, 246, 0.15);
+  transform: translateY(16px) scale(0.92) rotate(-3deg);
+  z-index: 1;
+}
+
+.stack-layer-1 {
+  background: rgba(30, 27, 56, 0.85);
+  border: 1px solid rgba(139, 92, 246, 0.25);
+  transform: translateY(8px) scale(0.96) rotate(2deg);
+  z-index: 2;
+}
+
+/* Outer Mouse-Tilt Container */
+.card-tilt-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  cursor: pointer;
+  perspective: 1200px;
+  transform-style: preserve-3d;
+  transition: transform 0.15s cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+/* Inner Flip Flipper */
+.flip-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.flip-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+/* Common Card Surface Styles */
+.card-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform-style: preserve-3d;
+  border-radius: var(--radius-xl);
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  box-shadow: var(--shadow-3d-card);
+  user-select: none;
+}
+
+/* Front Face */
+.card-face-front {
+  background: linear-gradient(145deg, #181530 0%, #251F45 60%, #1B1838 100%);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  color: var(--text-primary);
+  transform: rotateY(0deg);
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.3s ease 0.1s, transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 2;
+}
+
+/* Back Face */
+.card-face-back {
+  background: linear-gradient(145deg, #0F172A 0%, #1E1B4B 60%, #0F172A 100%);
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  color: var(--text-primary);
+  transform: rotateY(180deg);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease 0.1s, transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 1;
+}
+
+.flip-card-inner.is-flipped .card-face-front {
+  opacity: 0;
+  visibility: hidden;
+  z-index: 1;
+}
+
+.flip-card-inner.is-flipped .card-face-back {
+  opacity: 1;
+  visibility: visible;
+  z-index: 10;
+}
+
+/* Surface Headers & Typography */
+.card-face-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.face-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.question-label {
+  color: #A78BFA;
+}
+
+.answer-label {
+  color: #818CF8;
+}
+
+.flip-hint-badge {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+}
+
+.card-content-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0;
+  text-align: center;
+}
+
+.card-text {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #FFFFFF;
+}
+
+.answer-text {
+  color: #F1F5F9;
+  font-weight: 500;
+}
+
+.card-face-footer {
+  text-align: center;
+}
+
+.flip-action-text {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+}
+
+/* Navigation Controls Bar */
+.viewer-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.nav-arrow-btn {
+  padding: 12px 20px;
+}
+
+.flip-trigger-btn {
+  min-width: 170px;
+}
+
+.rotated-icon {
+  transform: rotate(180deg);
+  transition: transform var(--transition-normal);
+}
+
+.empty-viewer-state {
+  padding: 40px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+/* Responsive adjustments */
+@media (max-width: 640px) {
+  .viewer-3d-stage {
+    height: 320px;
+  }
+  .card-face {
+    padding: 24px;
+  }
+  .card-text {
+    font-size: 17px;
+  }
+}
