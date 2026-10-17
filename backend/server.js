@@ -5,7 +5,7 @@ const cors = require("cors");
 const db = require("./firestore");
 const notesRoute = require("./notesRoute");
 const verifyFirebaseToken = require("./authMiddleware");
-const { askAboutNotes } = require("./geminiService");
+const { askAboutNotes, generateQuizFromNotes } = require("./geminiService");
 
 const app = express();
 app.use(cors());
@@ -239,6 +239,177 @@ app.post("/notes/:id/ask", verifyFirebaseToken, askRateLimiter, async (req, res)
   } catch (err) {
     console.error("Error answering question about note:", err);
     return res.status(500).json({ error: "Failed to answer question from your notes.", detail: err.message });
+  }
+});
+
+// ---------- QUIZ MODE & RESULTS ----------
+
+// Simple in-memory rate limiter: ~10 requests per minute per user for quiz generation
+const quizRateLimitMap = new Map();
+
+const quizRateLimiter = (req, res, next) => {
+  const userId = req.userId;
+  if (!userId) {
+    return res.status(401).json({ error: "Unauthorized: Missing user authentication" });
+  }
+
+  const now = Date.now();
+  const windowMs = 60 * 1000; // 1 minute
+  const maxRequests = 10;
+
+  const timestamps = quizRateLimitMap.get(userId) || [];
+  const recentTimestamps = timestamps.filter((time) => now - time < windowMs);
+
+  if (recentTimestamps.length >= maxRequests) {
+    return res.status(429).json({
+      error: "Rate limit exceeded. You can generate up to 10 quizzes per minute. Please try again shortly.",
+    });
+  }
+
+  recentTimestamps.push(now);
+  quizRateLimitMap.set(userId, recentTimestamps);
+
+  // Periodic cleanup
+  if (quizRateLimitMap.size > 2000) {
+    for (const [uid, times] of quizRateLimitMap.entries()) {
+      const activeTimes = times.filter((t) => now - t < windowMs);
+      if (activeTimes.length === 0) {
+        quizRateLimitMap.delete(uid);
+      } else {
+        quizRateLimitMap.set(uid, activeTimes);
+      }
+    }
+  }
+
+  next();
+};
+
+// GENERATE a multiple-choice quiz from note text
+app.post("/notes/:id/quiz", verifyFirebaseToken, quizRateLimiter, async (req, res) => {
+  try {
+    const noteDoc = await db.collection("notes").doc(req.params.id).get();
+    if (!noteDoc.exists) {
+      return res.status(404).json({ error: "Note not found" });
+    }
+
+    const noteData = noteDoc.data();
+    if (noteData.userId !== req.userId) {
+      return res.status(403).json({ error: "Forbidden: Access denied to this note" });
+    }
+
+    const count = Math.min(20, Math.max(1, parseInt(req.body?.count, 10) || 10));
+    const questions = await generateQuizFromNotes(
+      noteData.rawText || "",
+      noteData.userLevel || "Medium",
+      count
+    );
+
+    return res.json({ questions });
+  } catch (err) {
+    console.error("Error generating quiz for note:", err);
+    return res.status(500).json({ error: "Failed to generate quiz from your notes.", detail: err.message });
+  }
+});
+
+// SAVE a quiz result for a note
+app.post("/notes/:id/quiz-results", verifyFirebaseToken, async (req, res) => {
+  try {
+    const noteDoc = await db.collection("notes").doc(req.params.id).get();
+    if (!noteDoc.exists) {
+      return res.status(404).json({ error: "Note not found" });
+    }
+
+    const noteData = noteDoc.data();
+    if (noteData.userId !== req.userId) {
+      return res.status(403).json({ error: "Forbidden: Access denied to this note" });
+    }
+
+    const { score, total, weakTopics } = req.body;
+    if (typeof score !== "number" || typeof total !== "number" || isNaN(score) || isNaN(total)) {
+      return res.status(400).json({ error: "Score and total must be valid numbers." });
+    }
+
+    if (total <= 0 || score < 0 || score > total) {
+      return res.status(400).json({
+        error: "Invalid score or total. Must satisfy 0 <= score <= total and total > 0.",
+      });
+    }
+
+    const safeWeakTopics = Array.isArray(weakTopics)
+      ? weakTopics.filter((t) => typeof t === "string" && t.trim().length > 0).map((t) => t.trim())
+      : [];
+
+    const resultData = {
+      userId: req.userId, // Strictly taken from req.userId, never request body
+      noteId: req.params.id,
+      score: Math.round(score),
+      total: Math.round(total),
+      weakTopics: safeWeakTopics,
+      createdAt: new Date().toISOString(),
+    };
+
+    const docRef = await db.collection("quizResults").add(resultData);
+    return res.status(201).json({ id: docRef.id, ...resultData });
+  } catch (err) {
+    console.error("Error saving quiz result:", err);
+    return res.status(500).json({ error: "Failed to save quiz result", detail: err.message });
+  }
+});
+
+// LIST quiz results for a specific note
+app.get("/notes/:id/quiz-results", verifyFirebaseToken, async (req, res) => {
+  try {
+    const noteDoc = await db.collection("notes").doc(req.params.id).get();
+    if (!noteDoc.exists) {
+      return res.status(404).json({ error: "Note not found" });
+    }
+
+    const noteData = noteDoc.data();
+    if (noteData.userId !== req.userId) {
+      return res.status(403).json({ error: "Forbidden: Access denied to this note" });
+    }
+
+    const snapshot = await db
+      .collection("quizResults")
+      .where("userId", "==", req.userId)
+      .where("noteId", "==", req.params.id)
+      .get();
+
+    const results = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+
+    // Sort by createdAt descending in code so no Firestore composite index is needed
+    results.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+    return res.json(results);
+  } catch (err) {
+    console.error("Error fetching quiz results:", err);
+    return res.status(500).json({ error: "Failed to fetch quiz results", detail: err.message });
+  }
+});
+
+// GET aggregated quiz statistics for the authenticated user (for Dashboard)
+app.get("/quiz-stats", verifyFirebaseToken, async (req, res) => {
+  try {
+    const snapshot = await db
+      .collection("quizResults")
+      .where("userId", "==", req.userId)
+      .get();
+
+    const results = snapshot.docs.map((doc) => doc.data());
+    const quizzesTaken = results.length;
+    let averageScore = 0;
+    if (quizzesTaken > 0) {
+      const totalScorePercent = results.reduce((sum, r) => {
+        const percent = r.total > 0 ? (r.score / r.total) * 100 : 0;
+        return sum + percent;
+      }, 0);
+      averageScore = Math.round(totalScorePercent / quizzesTaken);
+    }
+
+    return res.json({ quizzesTaken, averageScore });
+  } catch (err) {
+    console.error("Error fetching quiz stats:", err);
+    return res.status(500).json({ error: "Failed to fetch quiz stats", detail: err.message });
   }
 });
 

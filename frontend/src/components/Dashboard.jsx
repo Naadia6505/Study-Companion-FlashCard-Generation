@@ -1,8 +1,8 @@
-import { Sparkles, Layers, CreditCard, Flame, ArrowRight, Clock, Plus, BookOpen } from 'lucide-react'
+import { Sparkles, Layers, CreditCard, Flame, ArrowRight, Clock, Plus, BookOpen, CheckCircle2, TrendingUp } from 'lucide-react'
 import { getCardCount } from '../utils/deckUtils'
 import './Dashboard.css'
 
-function Dashboard({ decks = [], loading = false, onNavigateUpload, onSelectDeck }) {
+function Dashboard({ decks = [], loading = false, quizStats = { quizzesTaken: 0, averageScore: 0 }, onNavigateUpload, onSelectDeck }) {
   // Calculate real metrics from existing backend decks array
   const totalDecks = decks.length
   const totalCards = decks.reduce((acc, deck) => acc + getCardCount(deck), 0)
@@ -91,6 +91,32 @@ function Dashboard({ decks = [], loading = false, onNavigateUpload, onSelectDeck
             <div className="stat-info">
               <span className="stat-value">{loading ? '...' : (totalDecks > 0 ? 'Active' : 'Idle')}</span>
               <span className="stat-label">Study Status</span>
+            </div>
+          </div>
+
+          <div className="stat-card glass-panel">
+            <div className="stat-icon-wrapper icon-indigo">
+              <CheckCircle2 size={22} />
+            </div>
+            <div className="stat-info">
+              <span className="stat-value">{loading ? '...' : quizStats.quizzesTaken || 0}</span>
+              <span className="stat-label">Quizzes Taken</span>
+            </div>
+          </div>
+
+          <div className="stat-card glass-panel">
+            <div className="stat-icon-wrapper icon-violet">
+              <TrendingUp size={22} />
+            </div>
+            <div className="stat-info">
+              <span className="stat-value">
+                {loading
+                  ? '...'
+                  : (quizStats.quizzesTaken || 0) > 0
+                  ? `${quizStats.averageScore}%`
+                  : 'N/A'}
+              </span>
+              <span className="stat-label">Average Score</span>
             </div>
           </div>
         </div>

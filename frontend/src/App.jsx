@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Menu, ArrowLeft, Layers, Sparkles } from 'lucide-react'
+import { Menu, ArrowLeft, Layers, Sparkles, HelpCircle, Play } from 'lucide-react'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import AuthScreen from './components/AuthScreen'
 import Sidebar from './components/Sidebar'
@@ -9,6 +9,7 @@ import ImageUpload from './components/ImageUpload'
 import FlashcardViewer from './components/FlashCardViewer'
 import StudySettings from './components/StudySettings'
 import NotesChat from './components/NotesChat'
+import QuizMode from './components/QuizMode'
 import './App.css'
 
 function MainWorkspace() {
@@ -23,6 +24,8 @@ function MainWorkspace() {
   const [result, setResult] = useState(null)
   const [globalDifficulty, setGlobalDifficulty] = useState('Medium')
   const [isMobileOpen, setIsMobileOpen] = useState(false)
+  const [deckViewMode, setDeckViewMode] = useState('flashcards') // 'flashcards' | 'quiz'
+  const [quizStats, setQuizStats] = useState({ quizzesTaken: 0, averageScore: 0 })
 
   // Centralized authenticated fetch helper
   const authFetch = useCallback(async (url, options = {}) => {
@@ -51,12 +54,28 @@ function MainWorkspace() {
     }
   }, [authFetch])
 
-  // Fetch decks on mount
+  // Fetch aggregated quiz statistics for dashboard
+  const fetchQuizStats = useCallback(async () => {
+    try {
+      const res = await authFetch('http://localhost:5000/quiz-stats')
+      if (!res.ok) throw new Error('Failed to fetch quiz stats')
+      const data = await res.json()
+      setQuizStats({
+        quizzesTaken: data.quizzesTaken || 0,
+        averageScore: data.averageScore || 0,
+      })
+    } catch (err) {
+      console.error('Error fetching quiz stats:', err)
+    }
+  }, [authFetch])
+
+  // Fetch decks and quiz stats on mount
   useEffect(() => {
     if (currentUser) {
       fetchDecks()
+      fetchQuizStats()
     }
-  }, [currentUser, fetchDecks])
+  }, [currentUser, fetchDecks, fetchQuizStats])
 
   // Fetch single note details when selectedNoteId changes
   useEffect(() => {
@@ -108,6 +127,7 @@ function MainWorkspace() {
     setSelectedNoteId(null)
     setSelectedNote(null)
     setResult(null)
+    setDeckViewMode('flashcards')
   }
 
   const handleSelectNoteFromList = (id) => {
@@ -115,11 +135,13 @@ function MainWorkspace() {
       setActiveTab('decks')
       setSelectedNoteId(null)
       setSelectedNote(null)
+      setDeckViewMode('flashcards')
       return
     }
     setActiveTab('decks')
     setSelectedNote(null)
     setSelectedNoteId(id)
+    setDeckViewMode('flashcards')
   }
 
   const handleNewUploadResult = (data) => {
@@ -130,6 +152,7 @@ function MainWorkspace() {
   const handleBackToDecks = () => {
     setSelectedNoteId(null)
     setSelectedNote(null)
+    setDeckViewMode('flashcards')
   }
 
   return (
@@ -183,6 +206,7 @@ function MainWorkspace() {
             <Dashboard
               decks={decks}
               loading={decksLoading}
+              quizStats={quizStats}
               onNavigateUpload={() => handleTabChange('upload')}
               onSelectDeck={handleSelectNoteFromList}
             />
@@ -235,6 +259,26 @@ function MainWorkspace() {
                 </div>
               </div>
 
+              {/* Mode switch tabs: Flashcards vs Quiz Mode */}
+              <div className="single-deck-mode-tabs">
+                <button
+                  type="button"
+                  className={`deck-tab-btn ${deckViewMode === 'flashcards' ? 'active' : ''}`}
+                  onClick={() => setDeckViewMode('flashcards')}
+                >
+                  <Layers size={15} />
+                  <span>Flashcards</span>
+                </button>
+                <button
+                  type="button"
+                  className={`deck-tab-btn ${deckViewMode === 'quiz' ? 'active' : ''}`}
+                  onClick={() => setDeckViewMode('quiz')}
+                >
+                  <HelpCircle size={15} />
+                  <span>Quiz Mode</span>
+                </button>
+              </div>
+
               {noteLoading ? (
                 <div className="deck-loading-box">
                   <div className="spinner" />
@@ -242,7 +286,34 @@ function MainWorkspace() {
                 </div>
               ) : selectedNote ? (
                 <>
-                  <FlashcardViewer cards={selectedNote.flashcards || []} />
+                  {deckViewMode === 'flashcards' ? (
+                    <>
+                      <FlashcardViewer cards={selectedNote.flashcards || []} />
+                      <div className="start-quiz-prompt-bar glass-panel">
+                        <div className="prompt-info">
+                          <Sparkles size={16} className="sparkle-accent" />
+                          <span>Ready to test what you’ve learned from these notes?</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-primary start-quiz-cta-btn"
+                          onClick={() => setDeckViewMode('quiz')}
+                        >
+                          <Play size={14} />
+                          <span>Start Quiz</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <QuizMode
+                      noteId={selectedNoteId}
+                      noteTitle={selectedNote.title}
+                      userLevel={selectedNote.userLevel || 'Medium'}
+                      onQuizCompleted={fetchQuizStats}
+                      onBackToDeck={() => setDeckViewMode('flashcards')}
+                    />
+                  )}
+
                   <NotesChat noteId={selectedNoteId} noteTitle={selectedNote.title} />
                 </>
               ) : (

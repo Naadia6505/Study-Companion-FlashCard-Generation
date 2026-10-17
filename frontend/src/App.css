@@ -181,6 +181,72 @@
   animation: spin 0.8s linear infinite;
 }
 
+/* Deck Mode Tabs & Quiz Prompt */
+.single-deck-mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(11, 11, 17, 0.6);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  width: fit-content;
+}
+
+.deck-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.deck-tab-btn:hover {
+  color: #ffffff;
+}
+
+.deck-tab-btn.active {
+  background: var(--accent-gradient);
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(99, 102, 241, 0.35);
+}
+
+.start-quiz-prompt-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: rgba(99, 102, 241, 0.08);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  margin-top: 14px;
+}
+
+.prompt-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.prompt-info .sparkle-accent {
+  color: #c084fc;
+}
+
+.start-quiz-cta-btn {
+  padding: 8px 18px;
+  font-size: 13px;
+}
+
 /* Global Footer */
 .global-footer {
   padding: 24px 40px;
