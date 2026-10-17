@@ -8,6 +8,7 @@ import DecksList from './components/DecksList'
 import ImageUpload from './components/ImageUpload'
 import FlashcardViewer from './components/FlashCardViewer'
 import StudySettings from './components/StudySettings'
+import NotesChat from './components/NotesChat'
 import './App.css'
 
 function MainWorkspace() {
@@ -239,8 +240,11 @@ function MainWorkspace() {
                   <div className="spinner" />
                   <p>Fetching 3D flashcards from Firestore...</p>
                 </div>
-              ) : selectedNote && selectedNote.flashcards ? (
-                <FlashcardViewer cards={selectedNote.flashcards} />
+              ) : selectedNote ? (
+                <>
+                  <FlashcardViewer cards={selectedNote.flashcards || []} />
+                  <NotesChat noteId={selectedNoteId} noteTitle={selectedNote.title} />
+                </>
               ) : (
                 <p className="error-text">Failed to load cards for this deck.</p>
               )}

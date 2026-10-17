@@ -5,6 +5,7 @@ const cors = require("cors");
 const db = require("./firestore");
 const notesRoute = require("./notesRoute");
 const verifyFirebaseToken = require("./authMiddleware");
+const { askAboutNotes } = require("./geminiService");
 
 const app = express();
 app.use(cors());
@@ -155,6 +156,89 @@ app.post("/notes/:id/flashcards", verifyFirebaseToken, async (req, res) => {
   } catch (err) {
     console.error("Error adding flashcard:", err);
     res.status(500).json({ error: "Failed to add flashcard" });
+  }
+});
+
+// ---------- ASK YOUR NOTES ----------
+
+// Simple in-memory rate limiter: ~20 requests per minute per user
+const askRateLimitMap = new Map(); // userId -> array of timestamps
+
+const askRateLimiter = (req, res, next) => {
+  const userId = req.userId;
+  if (!userId) {
+    return res.status(401).json({ error: "Unauthorized: Missing user authentication" });
+  }
+
+  const now = Date.now();
+  const windowMs = 60 * 1000; // 1 minute
+  const maxRequests = 20;
+
+  const timestamps = askRateLimitMap.get(userId) || [];
+  const recentTimestamps = timestamps.filter((time) => now - time < windowMs);
+
+  if (recentTimestamps.length >= maxRequests) {
+    return res.status(429).json({
+      error: "Rate limit exceeded. You can make up to 20 requests per minute. Please try again shortly.",
+    });
+  }
+
+  recentTimestamps.push(now);
+  askRateLimitMap.set(userId, recentTimestamps);
+
+  // Periodic cleanup if map grows large
+  if (askRateLimitMap.size > 2000) {
+    for (const [uid, times] of askRateLimitMap.entries()) {
+      const activeTimes = times.filter((t) => now - t < windowMs);
+      if (activeTimes.length === 0) {
+        askRateLimitMap.delete(uid);
+      } else {
+        askRateLimitMap.set(uid, activeTimes);
+      }
+    }
+  }
+
+  next();
+};
+
+// ASK a question about a note's raw text using Gemini
+app.post("/notes/:id/ask", verifyFirebaseToken, askRateLimiter, async (req, res) => {
+  try {
+    const { question, history } = req.body;
+
+    if (!question || typeof question !== "string" || !question.trim()) {
+      return res.status(400).json({ error: "A valid question is required." });
+    }
+
+    // Cap question at ~500 characters
+    const cleanQuestion = question.trim().slice(0, 500);
+
+    // Cap history at the last 6 messages
+    const cleanHistory = Array.isArray(history)
+      ? history
+          .slice(-6)
+          .filter((item) => item && typeof item === "object" && typeof item.text === "string")
+          .map((item) => ({
+            role: item.role === "model" || item.role === "assistant" ? "model" : "user",
+            text: String(item.text).slice(0, 500),
+          }))
+      : [];
+
+    const noteDoc = await db.collection("notes").doc(req.params.id).get();
+    if (!noteDoc.exists) {
+      return res.status(404).json({ error: "Note not found" });
+    }
+
+    const noteData = noteDoc.data();
+    if (noteData.userId !== req.userId) {
+      return res.status(403).json({ error: "Forbidden: Access denied to this note" });
+    }
+
+    const answer = await askAboutNotes(noteData.rawText || "", cleanQuestion, cleanHistory);
+    return res.json({ answer });
+  } catch (err) {
+    console.error("Error answering question about note:", err);
+    return res.status(500).json({ error: "Failed to answer question from your notes.", detail: err.message });
   }
 });
 
